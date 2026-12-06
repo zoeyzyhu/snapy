@@ -1,0 +1,50 @@
+54a55,67
+>   // [m6b] the chemistry step is REGISTERED on the block (set_chemistry), so the
+>   // library runs it in the chemistry slot, the last op of the last RK stage
+>   // (MeshBlockImpl::stage_chemistry). With sedimentation/subcycle it runs
+>   // n x (apply_sedimentation(u, dt/n); chemistry(dt/n)) there, n from
+>   // chemistry/dt_max. The driver calls neither apply_sedimentation nor
+>   // ChemistrySource::forward itself.
+>   block->set_chemistry(*kintera::KineticsOptionsImpl::from_yaml(infile));
+>   TORCH_CHECK(block->chemistry() != nullptr, "[m6b] set_chemistry did not register");
+>   TORCH_CHECK(!(block->phydro->psed && block->phydro->psed->options->split()) ||
+>                   block->sed_subcycle(),
+>               "[m6b] sedimentation/split: true needs sedimentation/subcycle: true "
+>               "(this driver does not call apply_sedimentation)");
+> 
+162,173c175,182
+<   // the chemistry step runs inside the block's step (V3 S-K4)
+<   // sedimentation substepping (workspace, item 1): the chemistry step is NOT
+<   // registered on the block; after each dynamics step the driver applies the
+<   // split sedimentation in nsub equal substeps no longer than problem/dt_sub,
+<   // then the microphysics once over the whole step
+<   snap::ChemistrySource chem(*kintera::KineticsOptionsImpl::from_yaml(infile),
+<                              thermo_y->options);
+<   auto dt_sub_max = config["problem"]["dt_sub"].as<double>(fixed_dt);
+<   int nsub = std::max(1, (int)std::ceil(fixed_dt / dt_sub_max - 1.e-12));
+<   std::cout << "sedimentation substepping: " << nsub << " sedimentation substeps of "
+<             << fixed_dt / nsub << " s, then microphysics once at " << fixed_dt
+<             << " s, per dynamics step of " << fixed_dt << " s" << std::endl;
+---
+>   // [m6b] the library substeps (chemistry slot): report what it will do
+>   {
+>     int n = block->chemistry_substeps(fixed_dt);
+>     std::cout << "m6b: chemistry registered; sedimentation/subcycle "
+>               << (block->sed_subcycle() ? "on" : "off") << "; " << n
+>               << " substep(s) of " << fixed_dt / n << " s per dynamics step of "
+>               << fixed_dt << " s, inside the last RK stage" << std::endl;
+>   }
+220,229c229,230
+<     // item 1 (seed check): nsub split rain sedimentation substeps
+<     // (sedimentation/split) of fixed_dt / nsub, then the microphysics ONCE at
+<     // fixed_dt. With nsub = 1 this is the same call sequence as
+<     // crm_subsed_seed.cpp (apply_sedimentation(u, dt); chem.forward(dt)).
+<     // [m4 in-flux guard] with sedimentation/split false or absent the settling
+<     // is inside the RK stages and apply_sedimentation would throw; skip it
+<     if (phydro->psed && phydro->psed->options->split())
+<       for (int k = 0; k < nsub; ++k)
+<         phydro->apply_sedimentation(vars.at("hydro_u"), fixed_dt / nsub);
+<     chem.forward(*block, vars, fixed_dt);
+---
+>     // [m6b] settling and microphysics already ran inside the last RK stage
+>     // (registered chemistry slot, sedimentation/subcycle); nothing here

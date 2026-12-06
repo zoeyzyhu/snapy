@@ -1,0 +1,10 @@
+{
+ "commit": "f07a7282831afa5136e4dc34cb06309e9294a9c1",
+ "exit_code": 0,
+ "platform": "cuda",
+ "driver_sha256": "ff73241ba3563140632b8fd6a971b7df0cb07894ea79df91ba37d5e720eb04b1",
+ "driver_source_sha256": "4817aa61cabc2b083f15b33e96be7fecd0c5cf5c6fe02ea69a274bdc8ca2676e",
+ "libsnap_sha256": "5613aba09152c4927cf47735f57ac55a71ed3f4e24f38547d8e56b1b80a14288",
+ "libsnap_cuda_sha256": "19e99e256226a3d7f9e2d5c65ef8e2617655ab4036a5770337f2d9190ba4061a",
+ "seed": 3
+}

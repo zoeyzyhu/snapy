@@ -1,0 +1,9 @@
+224,225c224,228
+<     for (int k = 0; k < nsub; ++k)
+<       phydro->apply_sedimentation(vars.at("hydro_u"), fixed_dt / nsub);
+---
+>     // [m4 in-flux guard] with sedimentation/split false or absent the settling
+>     // is inside the RK stages and apply_sedimentation would throw; skip it
+>     if (phydro->psed && phydro->psed->options->split())
+>       for (int k = 0; k < nsub; ++k)
+>         phydro->apply_sedimentation(vars.at("hydro_u"), fixed_dt / nsub);

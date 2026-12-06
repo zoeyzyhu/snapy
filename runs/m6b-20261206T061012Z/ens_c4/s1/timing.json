@@ -1,0 +1,10 @@
+{
+ "wall_s": 3355.4020891189575,
+ "steps": 2499,
+ "final_time": 7201.73,
+ "ms_per_step": 1342.6979148135083,
+ "start_utc": "2026-12-06T08:14:21.866Z",
+ "end_utc": "2026-12-06T09:10:17.269Z",
+ "concurrency": 5,
+ "fixed_dt_step_failed": false
+}
