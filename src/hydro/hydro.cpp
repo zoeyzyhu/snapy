@@ -638,6 +638,8 @@ void HydroImpl::add_reference_(torch::Tensor u) const {
   auto r = u_ref_like(u);
   u[IDN].add_(r[0]);
   u[IPR].add_(r[1]);
+  if (species_departures(u))
+    u.narrow(0, ICY, u.size(0) - ICY).add_(species_ref());
 }
 
 void HydroImpl::sub_reference_(torch::Tensor u) const {
@@ -645,6 +647,26 @@ void HydroImpl::sub_reference_(torch::Tensor u) const {
   auto r = u_ref_like(u);
   u[IDN].sub_(r[0]);
   u[IPR].sub_(r[1]);
+  if (species_departures(u))
+    u.narrow(0, ICY, u.size(0) - ICY).sub_(species_ref());
+}
+
+bool HydroImpl::species_departures(torch::Tensor const& u) const {
+  // dynamics.perturbation (lane 3): rows ICY.. are rho_i - rho_i,h too
+  if (!options->perturbation() || !has_reference() || u.size(0) <= ICY)
+    return false;
+  TORCH_CHECK(
+      species_ref().defined() && species_ref().size(0) == u.size(0) - ICY,
+      "dynamics: perturbation needs the reference species rows "
+      "(hydro_ref_species); this reference has none");
+  return true;
+}
+
+torch::Tensor HydroImpl::species_total(torch::Tensor const& u) const {
+  int ny = u.size(0) - ICY;
+  if (!species_departures(u)) return u.narrow(0, ICY, ny);
+  auto t = u.narrow(0, ICY, ny).to(torch::kFloat64) + species_ref();
+  return t.to(u.scalar_type());
 }
 
 torch::Tensor HydroImpl::total_u(torch::Tensor const& u) const {
