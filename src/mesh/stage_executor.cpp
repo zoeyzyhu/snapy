@@ -275,6 +275,17 @@ void StageExecutor::build_schedule(int block) const {
   // the end-of-stage slots, in the pin's order (A3a)
   Op saturation;
   saturation.name = "saturation";
+  // dynamics.perturbation with reactions: kintera 2.7.0's forward_increments
+  // matches its reference cache on the host (torch::equal), which a capture
+  // refuses; the phase step runs eagerly until the cache check is capturable
+  auto const& hy = block_at(block)->phydro->options;
+  auto const& th = hy->eos()->thermo();
+  if (hy->perturbation() && th && !th->reactions().empty()) {
+    saturation.capturable = false;
+    saturation.eager_reason =
+        "dynamics.perturbation's phase step checks kintera's reference "
+        "cache on the host";
+  }
   saturation.run = [this, block](Variables& vars, StageContext const& ctx) {
     block_at(block)->stage_saturation(vars, ctx.dt, ctx.stage);
   };
