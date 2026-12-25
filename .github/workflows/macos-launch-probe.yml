@@ -13,8 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the four option sets and candidates A and B were timed at fd15ad5606a7c5fdf69ff7140872fee8a64bec07
-        part: [candidate-a-ranks, candidate-c, candidate-d]
+        # the four option sets and candidates A and B were timed at fd15ad5606a7c5fdf69ff7140872fee8a64bec07,
+        # C and D at beec8b38adcc9f299caa374df49e33467b8eed4b
+        part: [candidate-e]
     env:
       PYTHONUNBUFFERED: "1"
     steps:
@@ -59,8 +60,15 @@ jobs:
           sudo networksetup -setdnsservers "$svc" 1.1.1.1 8.8.8.8
           sleep 2
           time dig +time=5 +tries=1 -x 127.0.0.1 | grep -E 'status|ANSWER|timed out|no servers' || true
-      - name: Candidates C and D, launches if the lookup became fast
-        if: matrix.part == 'candidate-c' || matrix.part == 'candidate-d'
+      - name: Candidate E, restart the system resolver
+        if: matrix.part == 'candidate-e'
+        run: |
+          pgrep -l mDNSResponder || echo "mDNSResponder is not running"
+          sudo killall mDNSResponder mDNSResponderHelper || true
+          sleep 3
+          pgrep -l mDNSResponder || echo "mDNSResponder is not running"
+      - name: Candidates C to E, launches if the lookup became fast
+        if: matrix.part != 'candidate-a-ranks'
         run: |
           if python probe/quick.py; then
             python probe/drive.py "${{ matrix.part }}" 3 neither standalone local-addr both
