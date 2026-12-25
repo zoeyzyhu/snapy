@@ -81,7 +81,7 @@ def main():
     print(f"== {label}: total seconds from launcher start to launcher exit")
     total = {c: [] for c in cases}
     for r in range(reps):
-        k = r % len(cases)
+        k = (r + int(os.environ.get("PROBE_OFFSET", "0"))) % len(cases)  # rotate the order
         for c in cases[k:] + cases[:k]:
             total[c].append(launch(f"{label}-{c}-{r + 1}", c)[0])
     print("--", label, "summary")
