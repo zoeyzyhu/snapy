@@ -1,0 +1,52 @@
+# Temporary: runs the tests of chengcli/snapy#492 on the macOS runner.
+name: check-492
+on:
+  push:
+    branches: [scratch/492-macos-final]
+permissions:
+  contents: read
+jobs:
+  macos:
+    name: ${{ matrix.part }}
+    runs-on: macOS-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [runner-1, runner-2, runner-3]
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # the next three steps are those of ci.yml on main
+      - name: Install Python dependencies
+        run: |
+          pip install wheel numpy pyyaml pytest netcdf4
+          pip install 'torch==2.10.0'
+          pip install setuptools-scm 'pyharp>=2.7.17' 'kintera==2.7.8'
+      - name: Install NetCDF
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install netcdf nco
+          sudo scutil --set HostName localhost
+          echo 'import socket; socket.getfqdn = lambda name="": name or "localhost"' \
+            > "$(python -c 'import site; print(site.getsitepackages()[0])')/sitecustomize.py"
+      - name: Configure CMake
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCUDA=OFF -DNETCDF=ON -DBUILD_TESTS=ON -DFULL_TESTS=OFF \
+                -DSNAPY_TEST_PYTHONPATH="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+      - name: Build the programs these tests start
+        run: |
+          cmake --build build --config Release --parallel 3 --target test_output_barrier.release
+      - name: The two tests, twice
+        run: |
+          cd build/tests; rc=0
+          for i in 1 2; do
+            ctest -V -R '^(test_launch_port|test_gloo_invalid_interface\.release)$' || rc=1
+          done
+          exit $rc
+      - name: Four launches at once
+        if: always()
+        run: python probe492/ports.py
