@@ -1,0 +1,56 @@
+# Temporary: times torchrun launches on the macOS runner (chengcli/snapy#492).
+name: macos-launch-probe
+on:
+  push:
+    branches: [scratch/macos-launch-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macOS-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install torch only
+        run: pip install numpy 'torch==2.10.0'
+      - name: Versions
+        run: |
+          sw_vers; python -VV; python -c 'import torch; print(torch.__version__, torch.version.git_version)'
+          grep -v '^#' /etc/hosts
+      - name: Host lookups, untouched runner
+        run: python probe/lookups.py untouched
+      - name: Same host-name workaround as ci.yml on main
+        run: |
+          sudo scutil --set HostName localhost
+          echo 'import socket; socket.getfqdn = lambda name="": name or "localhost"' \
+            > "$(python -c 'import site; print(site.getsitepackages()[0])')/sitecustomize.py"
+      - name: Host lookups, after the workaround
+        run: python probe/lookups.py ci-workaround
+      - name: Four option sets
+        run: python probe/drive.py ci 3 neither standalone local-addr both
+      - name: Candidate A, local address given as localhost
+        run: python probe/drive.py candA 3 both-localhost
+      - name: Stacks during the wait
+        if: always()
+        run: |
+          for c in neither standalone local-addr both; do
+            echo "##### $c, Python stacks"; sed -n 1,400p out/ci-$c-1.stacks | grep -v '^$'
+            for t in 15 50; do f=out/ci-$c-1.sample$t; [ -f $f ] || continue
+              echo "##### $c, native stacks at $t s"; sed -n '/^Call graph/,/^Total number/p' $f | cut -c1-200 | head -150; done
+          done
+      - name: Candidate B, name the IPv4-mapped loopback address in the hosts file
+        run: |
+          echo '::ffff:127.0.0.1 localhost' | sudo tee -a /etc/hosts
+          python probe/lookups.py hosts-entry
+          python probe/drive.py candB 3 neither standalone local-addr both
+          python probe/ports.py both
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-probe
+          path: out
