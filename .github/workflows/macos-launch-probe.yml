@@ -5,9 +5,6 @@ on:
     branches: [scratch/macos-launch-probe]
 permissions:
   contents: read
-concurrency:
-  group: macos-launch-probe
-  cancel-in-progress: true
 jobs:
   probe:
     name: ${{ matrix.part }}
@@ -16,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # repeat-N: all four option sets once, in rotated order, each on its own runner
-        part: [repeat-1, repeat-2, repeat-3, candidate-a, candidate-b]
+        # the four option sets and candidates A and B were timed at fd15ad5606a7c5fdf69ff7140872fee8a64bec07
+        part: [candidate-a-ranks, candidate-c, candidate-d]
     env:
       PYTHONUNBUFFERED: "1"
     steps:
@@ -31,33 +28,46 @@ jobs:
         run: |
           sw_vers; python -VV; python -c 'import torch; print(torch.__version__, torch.version.git_version)'
           grep -v '^#' /etc/hosts
-      - name: Host lookups, untouched runner
-        if: matrix.part == 'repeat-1'
-        run: python probe/lookups.py untouched
       - name: Same host-name workaround as ci.yml on main
         run: |
           sudo scutil --set HostName localhost
           echo 'import socket; socket.getfqdn = lambda name="": name or "localhost"' \
             > "$(python -c 'import site; print(site.getsitepackages()[0])')/sitecustomize.py"
-      - name: Host lookups, after the workaround
-        if: matrix.part == 'repeat-2'
-        run: python probe/lookups.py ci-workaround
-      - name: Four option sets
-        if: startsWith(matrix.part, 'repeat')
+      - name: Candidate A, own ports and real Gloo ranks
+        if: matrix.part == 'candidate-a-ranks'
         run: |
-          n="${{ matrix.part }}"; export PROBE_OFFSET=$(( ${n#repeat-} - 1 ))
-          python probe/drive.py "ci-$n" 1 neither standalone local-addr both
-      - name: Candidate A, local address given as localhost
-        if: matrix.part == 'candidate-a'
-        run: python probe/drive.py candA 3 both-localhost
-      - name: Candidate B, name the IPv4-mapped loopback address in the hosts file
-        if: matrix.part == 'candidate-b'
+          python probe/ports.py both-localhost
+          export PROBE_WORKER=worker_gloo.py GLOO_SOCKET_IFNAME=lo0
+          python probe/drive.py gloo 1 both-localhost both
+      - name: How the runner resolves names
+        if: matrix.part == 'candidate-c'
         run: |
-          python probe/drive.py before-candB 1 both
-          echo '::ffff:127.0.0.1 localhost' | sudo tee -a /etc/hosts
-          python probe/lookups.py hosts-entry
-          python probe/drive.py candB 3 neither standalone local-addr both
-          python probe/ports.py both
+          scutil --dns | grep -E 'resolver|domain|timeout|flags|reach|port|order' | head -60
+          time dig +time=5 +tries=1 -x 127.0.0.1 | grep -E 'status|ANSWER|timed out|no servers' || true
+      - name: Candidate C, resolver files so loopback reverse lookups never leave the machine
+        if: matrix.part == 'candidate-c'
+        run: |
+          sudo mkdir -p /etc/resolver
+          for d in 127.in-addr.arpa ip6.arpa; do
+            printf 'nameserver 127.0.0.1\nport 9\ntimeout 1\n' | sudo tee /etc/resolver/$d >/dev/null
+          done
+          sleep 2
+      - name: Candidate D, public name servers
+        if: matrix.part == 'candidate-d'
+        run: |
+          svc="$(networksetup -listallnetworkservices | sed -n 2p)"
+          sudo networksetup -setdnsservers "$svc" 1.1.1.1 8.8.8.8
+          sleep 2
+          time dig +time=5 +tries=1 -x 127.0.0.1 | grep -E 'status|ANSWER|timed out|no servers' || true
+      - name: Candidates C and D, launches if the lookup became fast
+        if: matrix.part == 'candidate-c' || matrix.part == 'candidate-d'
+        run: |
+          if python probe/quick.py; then
+            python probe/drive.py "${{ matrix.part }}" 3 neither standalone local-addr both
+            python probe/ports.py both
+          else
+            echo "lookup still slow: launches skipped"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

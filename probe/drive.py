@@ -41,7 +41,7 @@ def launch(tag, case, env_extra=None, sample=True):
                **(env_extra or {}))
     t0 = time.time()
     p = subprocess.Popen([sys.executable, str(HERE / "launch.py"), *opts, "--nproc-per-node=2",
-                          str(HERE / "worker.py")], env=env, stdout=subprocess.PIPE,
+                          str(HERE / os.environ.get("PROBE_WORKER", "worker.py"))], env=env, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     if sample:
         for after in (15, 50):
@@ -71,6 +71,9 @@ def launch(tag, case, env_extra=None, sample=True):
           f" shared-store {took('shared-store')}"
           f" py-lookups {took('socket.getfqdn')},{took('socket.gethostname')},{took('socket.getaddrinfo')}"
           f" | ports {sorted(set(ports))} n={len(ports)}", flush=True)
+    for _, who, n in ev:
+        if n.startswith("joined"):
+            print(f"    {who} {n}")
     if p.returncode or len(ports) != 2:
         print(out[-3000:])
     return t1 - t0, set(ports), p.returncode
