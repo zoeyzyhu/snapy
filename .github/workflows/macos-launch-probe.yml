@@ -1,4 +1,5 @@
 # Temporary: times torchrun launches on the macOS runner (chengcli/snapy#492).
+# The launches were timed at earlier commits of this branch; this part asks which programs wait.
 name: macos-launch-probe
 on:
   push:
@@ -9,75 +10,28 @@ jobs:
   probe:
     name: ${{ matrix.part }}
     runs-on: macOS-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # the four option sets and candidates A and B were timed at fd15ad5606a7c5fdf69ff7140872fee8a64bec07,
-        # C and D at beec8b38adcc9f299caa374df49e33467b8eed4b
-        part: [candidate-e]
-    env:
-      PYTHONUNBUFFERED: "1"
+        part: [native-program, other-pythons]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install torch only
-        run: pip install numpy 'torch==2.10.0'
-      - name: Versions
-        run: |
-          sw_vers; python -VV; python -c 'import torch; print(torch.__version__, torch.version.git_version)'
-          grep -v '^#' /etc/hosts
       - name: Same host-name workaround as ci.yml on main
+        run: sudo scutil --set HostName localhost
+      - name: Native program, from the shell and from Python
+        if: matrix.part == 'native-program'
         run: |
-          sudo scutil --set HostName localhost
-          echo 'import socket; socket.getfqdn = lambda name="": name or "localhost"' \
-            > "$(python -c 'import site; print(site.getsitepackages()[0])')/sitecustomize.py"
-      - name: Candidate A, own ports and real Gloo ranks
-        if: matrix.part == 'candidate-a-ranks'
+          cc -o rev probe/rev.c
+          ./rev 127.0.0.1; ./rev ::1
+          echo "started by python:"; python -c 'import subprocess; subprocess.run(["./rev", "127.0.0.1"])'
+          echo "python:"; python -c 'import socket,time; t=time.time(); socket.getnameinfo(("127.0.0.1",1),0); print(round(time.time()-t,3),"s")'
+          echo "native again:"; ./rev 127.0.0.1
+      - name: Other interpreters
+        if: matrix.part == 'other-pythons'
         run: |
-          python probe/ports.py both-localhost
-          export PROBE_WORKER=worker_gloo.py GLOO_SOCKET_IFNAME=lo0
-          python probe/drive.py gloo 1 both-localhost both
-      - name: How the runner resolves names
-        if: matrix.part == 'candidate-c'
-        run: |
-          scutil --dns | grep -E 'resolver|domain|timeout|flags|reach|port|order' | head -60
-          time dig +time=5 +tries=1 -x 127.0.0.1 | grep -E 'status|ANSWER|timed out|no servers' || true
-      - name: Candidate C, resolver files so loopback reverse lookups never leave the machine
-        if: matrix.part == 'candidate-c'
-        run: |
-          sudo mkdir -p /etc/resolver
-          for d in 127.in-addr.arpa ip6.arpa; do
-            printf 'nameserver 127.0.0.1\nport 9\ntimeout 1\n' | sudo tee /etc/resolver/$d >/dev/null
-          done
-          sleep 2
-      - name: Candidate D, public name servers
-        if: matrix.part == 'candidate-d'
-        run: |
-          svc="$(networksetup -listallnetworkservices | sed -n 2p)"
-          sudo networksetup -setdnsservers "$svc" 1.1.1.1 8.8.8.8
-          sleep 2
-          time dig +time=5 +tries=1 -x 127.0.0.1 | grep -E 'status|ANSWER|timed out|no servers' || true
-      - name: Candidate E, restart the system resolver
-        if: matrix.part == 'candidate-e'
-        run: |
-          pgrep -l mDNSResponder || echo "mDNSResponder is not running"
-          sudo killall mDNSResponder mDNSResponderHelper || true
-          sleep 3
-          pgrep -l mDNSResponder || echo "mDNSResponder is not running"
-      - name: Candidates C to E, launches if the lookup became fast
-        if: matrix.part != 'candidate-a-ranks'
-        run: |
-          if python probe/quick.py; then
-            python probe/drive.py "${{ matrix.part }}" 3 neither standalone local-addr both
-            python probe/ports.py both
-          else
-            echo "lookup still slow: launches skipped"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: launch-probe-${{ matrix.part }}
-          path: out
+          code='import socket,time; t=time.time(); socket.getnameinfo(("127.0.0.1",1),0); print(round(time.time()-t,3),"s")'
+          for p in python /usr/bin/python3; do echo "$p"; "$p" -c "$code"; codesign -dv "$(command -v $p)" 2>&1 | grep -E 'flags|Signature|TeamIdentifier' || true; done
