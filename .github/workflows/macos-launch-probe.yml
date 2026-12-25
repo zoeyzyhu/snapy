@@ -1,5 +1,5 @@
 # Temporary: times torchrun launches on the macOS runner (chengcli/snapy#492).
-# The launches were timed at earlier commits of this branch; this part asks which programs wait.
+# Earlier commits of this branch timed the unmodified launches and candidates A to E.
 name: macos-launch-probe
 on:
   push:
@@ -8,30 +8,39 @@ permissions:
   contents: read
 jobs:
   probe:
-    name: ${{ matrix.part }}
+    name: candidate-f
     runs-on: macOS-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [native-program, other-pythons]
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install torch only
+        run: pip install numpy 'torch==2.10.0'
       - name: Same host-name workaround as ci.yml on main
-        run: sudo scutil --set HostName localhost
-      - name: Native program, from the shell and from Python
-        if: matrix.part == 'native-program'
         run: |
-          cc -o rev probe/rev.c
-          ./rev 127.0.0.1; ./rev ::1
-          echo "started by python:"; python -c 'import subprocess; subprocess.run(["./rev", "127.0.0.1"])'
-          echo "python:"; python -c 'import socket,time; t=time.time(); socket.getnameinfo(("127.0.0.1",1),0); print(round(time.time()-t,3),"s")'
-          echo "native again:"; ./rev 127.0.0.1
-      - name: Other interpreters
-        if: matrix.part == 'other-pythons'
+          sudo scutil --set HostName localhost
+          echo 'import socket; socket.getfqdn = lambda name="": name or "localhost"' \
+            > "$(python -c 'import site; print(site.getsitepackages()[0])')/sitecustomize.py"
+      - name: Before
+        run: python probe/quick.py || true
+      - name: Candidate F, sign the installed Python locally
         run: |
-          code='import socket,time; t=time.time(); socket.getnameinfo(("127.0.0.1",1),0); print(round(time.time()-t,3),"s")'
-          for p in python /usr/bin/python3; do echo "$p"; "$p" -c "$code"; codesign -dv "$(command -v $p)" 2>&1 | grep -E 'flags|Signature|TeamIdentifier' || true; done
+          base="$(python -c 'import sys; print(sys.base_prefix)')"
+          for f in "$base/bin/python3.11" "$base/Resources/Python.app"; do
+            codesign -dv "$f" 2>&1 | grep -E 'flags|TeamIdentifier'
+            sudo codesign --force --sign - "$f"
+            codesign -dv "$f" 2>&1 | grep -E 'flags|TeamIdentifier'
+          done
+      - name: After
+        run: |
+          if python probe/quick.py; then
+            python probe/drive.py candF 3 neither standalone local-addr both
+            python probe/ports.py both
+            PROBE_WORKER=worker_gloo.py GLOO_SOCKET_IFNAME=lo0 python probe/drive.py candF-gloo 1 both
+          else
+            echo "lookup still slow: launches skipped"
+          fi
