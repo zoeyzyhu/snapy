@@ -864,12 +864,12 @@ faces. Coarsening needs that axis.
 - Level 0 is the full-resolution interior grid: no ghosts, no horizontal averaging, after any `x1_slice` or x1 sum.
 - Along x1, slices, sums and x1 face fields follow lane 3: accepted when x1 lies in one block, refused by name at setup when it is split. For lane 3, refusing by name the slices and sums that break alignment is ruled ([part 4, ruling 2][rulings]). An x1 face field is cell-centred in x2 and x3, so it is coarsened with the same horizontal weights as a cell field when the run has no embedded geometry (otherwise see question 4). Unsliced, it has `nc1+1` points along x1, with the face heights in `x1f`. With an `x1_slice`, it holds the lower face of each selected cell, and `x1f` holds those heights.
 - An x1 sum is a plain, unweighted sum over the `nc1` interior points. **Proposed, as in lane 3:** a float32 field being summed is widened to float64 before the sum and narrowed once at the end. For an x1 face field the points are the lower faces of the `nc1` interior cells, so the top face is left out, as in the existing outputs. [x1 sum](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L140-L153)
-- **Proposal for this lane's store only, not a ruling:** a field summed over x1 stores the midpoint of the interior x1 range as its one `x1v` value, with the two ends of that range as attributes of `x1v`. Today's NetCDF output stores a ghost-cell centre there ([#501](https://github.com/chengcli/snapy/issues/501)).
+- **Decided for this lane's store only, with no objection by noon EST on 2026-12-31, not a ruling:** a field summed over x1 stores the midpoint of the interior x1 range as its one `x1v` value, with the two ends of that range as attributes of `x1v`. Today's NetCDF output stores a ghost-cell centre there ([#501](https://github.com/chengcli/snapy/issues/501)).
 - **Proposal, not a ruling:** refuse x2 and x3 slices and sums by name at setup, even along an unsplit axis. Lane 3 can accept them because it stores one resolution and only the array's extent changes. A pyramid needs both horizontal axes whole: sliced planes need not be neighbours, so a 2×2 mean could mix distant cells, and a summed axis has nothing left to coarsen.
 - **Proposal, not a ruling:** refuse by name, on every grid, any field that sits on x2 or x3 faces or on edges. Lane 3 refuses x2 and x3 face fields on the cubed sphere and accepts them elsewhere when the face axis is unsplit. Here a 2×2 mean is not defined on `nc+1` face points. No variable in the table above is such a field.
 - Level l+1 is `F = Σ₂ₓ₂(w F) / W` with `W = Σ₂ₓ₂ w`. The pyramid is horizontal only, and x1 is kept.
 - As ruled ([part 4, ruling 2][rulings]), the weight is area times the open fraction where the run has embedded geometry, and plain area otherwise. The ruling does not say which open fraction.
-- **Proposed, open to objections until noon EST on 2026-12-31:** for a cell-centred field the open fraction is the cell's open volume fraction ([`volume_fraction`][l6-ebvf]), which is 1 in a block without active embedded geometry. It varies along x1. In a run with embedded geometry each level therefore stores its weight `W_l` once, as its own array `weight`: `[x1, face, x3, x2]` on the cubed sphere and `[x1, x3, x2]` elsewhere. Its chunks hold one x1 level and follow the chunk-owner rule below, and the `weights` entry of `multiscales` names it. `area` stays plain and `[face, x3, x2]`, as ruled ([CANOE-111][q5]).
+- **Decided with no objection by noon EST on 2026-12-31, not a ruling:** for a cell-centred field the open fraction is the cell's open volume fraction ([`volume_fraction`][l6-ebvf]), which is 1 in a block without active embedded geometry. It varies along x1. In a run with embedded geometry each level therefore stores its weight `W_l` once, as its own array `weight`: `[x1, face, x3, x2]` on the cubed sphere and `[x1, x3, x2]` elsewhere. Its chunks hold one x1 level and follow the chunk-owner rule below, and the `weights` entry of `multiscales` names it. `area` stays plain and `[face, x3, x2]`, as ruled ([CANOE-111][q5]).
 - The plain area in `w₀` is `solid_angle_kj` on the cubed sphere. It is built on ghost-inclusive faces, so the interior is sliced first ([solid angle][l6-solid], [extent][l6-nc2]). Elsewhere it is `dx2f·dx3f` or, without embedded geometry, the interior slice of `face_area1` ([Cartesian][l6-cart-area], [spherical][l6-sph-area]).
 - On one x1 level, the `r²` factor of `face_area1` ([gnomonic area][l6-area1]) is common to all cells and cancels.
 - **Calculated:** `Σ W_{l+1} F_{l+1} = Σ w_l F_l` holds exactly in real arithmetic, so each level's area mean equals the full field's up to summation round-off.
@@ -879,12 +879,12 @@ faces. Coarsening needs that axis.
 **Chunk owner (256×256, [CANOE-115][chunk-ruling]).**
 
 - Chunks are `(1, 1, 1, 256, 256)`, or `(1, 1, 256, 256)` without a face axis. Each chunk holds one time and one x1 level, as ruled.
-- **Proposal, not a ruling:** an x1 column has no horizontal axes, so its chunks hold one step and one block's whole x1 extent: `(1, nc1)`, or `(1, nc1+1)` on x1 faces. A scalar has chunks `(1)`. Each step then adds new chunk files and never rewrites a published one.
+- **Decided with no objection by noon EST on 2026-12-31, not a ruling:** an x1 column has no horizontal axes, so its chunks hold one step and one block's whole x1 extent: `(1, nc1)`, or `(1, nc1+1)` on x1 faces. A scalar has chunks `(1)`. Each step then adds new chunk files and never rewrites a published one.
 - The chunk grid is anchored at each face's origin. As ruled, chunks never cross a face edge; the last chunk along an axis is a partial edge chunk.
 - Each field chunk has exactly one writer: the process that owns the block containing the chunk's first cell at that level. Block-to-process mapping: [process owner][owner].
 - The other processes whose blocks overlap that chunk send it their coarse tiles, as `(ΣwF, Σw)` partial sums, before it is written.
 - Once a level's chunk covers a whole face, the owner of that face's first block writes it.
-- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. As ruled, the exchange runs on the step thread and the multiscale sink is synchronous in its first PR ([CANOE-115][chunk-ruling]), and the queue worker makes no inter-rank call ([CANOE-110][q4]). **Proposed:** the exchange runs in `Sink::publish`, the call that the stream makes right after `end_step` ([step end](https://github.com/chengcli/snapy/blob/fe26387dfa28de7fd38cb46c247d9b75a7d7ea93/src/output/writer_core.cpp#L481-L488)). The ruling puts a step's collectives in `end_step` ([part 1, ruling 2][rulings]), and that difference is with Cheng.
+- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. As ruled, the exchange runs on the step thread and the multiscale sink is synchronous in its first PR ([CANOE-115][chunk-ruling]), and the queue worker makes no inter-rank call ([CANOE-110][q4]). **Decided on 2026-12-31, not a ruling:** the exchange runs in `Sink::publish`, the call that the stream makes right after `end_step` ([step end](https://github.com/chengcli/snapy/blob/fe26387dfa28de7fd38cb46c247d9b75a7d7ea93/src/output/writer_core.cpp#L481-L488)). The ruling puts a step's collectives in `end_step` ([part 1, ruling 2][rulings]), and that difference is with Cheng.
 - **Calculated example:** a 384-cell face in 2×2 blocks has 192-cell blocks. At level 0 its chunks are 256 and 128 cells wide along each axis, and three of the four chunks per face span more than one block.
 
 **Block-aligned chunks (not adopted for this store).** [CANOE-115][chunk-ruling]
@@ -900,8 +900,8 @@ writes the metadata, `time` and the coordinates (`x1v`, `x1f`, `lon`, `lat` and
 Nothing is created when the stream opens, because `open` has no layout and no
 collective. Lane 3's first PR adds a call for publishing to lane 1's stream,
 `Sink::publish`, which runs once per step on every process, right after
-`end_step` and whatever `combine` says (decided on 2026-12-30). **Proposed,
-open to objections until noon EST on 2026-12-31:** the multiscale sink
+`end_step` and whatever `combine` says (decided on 2026-12-30). **Decided
+with no objection by noon EST on 2026-12-31, not a ruling:** the multiscale sink
 implements the same call, and all of this lane's collectives run in it.
 
 On the stream's first step, `publish` first shares any error held since frame
@@ -928,7 +928,7 @@ preparation to `end_step`, and the sink catches none itself. `publish` still
 runs once and shares the error first. If any process failed, every process stops
 with an error that names the failing process, and the step is not published.
 
-**Proposed for this lane, open to objections until noon EST on 2026-12-31:**
+**Decided for this lane with no objection by noon EST on 2026-12-31, not a ruling:**
 
 - The multiscale sink opts in. Each process coarsens its own blocks and prepares its tiles in `write` or `end_step`, without talking to other processes. Lane 3's rule then covers those errors. `publish` shares them in item 1, before any tile is sent and, on the first step, before the root touches the store.
 - The tile exchange never runs before `publish`. If it did, a process that failed earlier would leave the others waiting in it. Lane 3 refuses `avg` for that reason, because `avg` reduces across processes while the fields are loaded.
@@ -960,12 +960,12 @@ the chunk writes and the publishing after them, so queued writes would split the
 work of one `publish` call in two. Lane 3's text does not cover that, because its
 shards are written before `publish`.
 
-**Proposed, as decided for lane 3 on 2026-12-30, open to objections until noon
-EST on 2026-12-31:** `combine: false` is not refused and does not stop
+**Decided with no objection by noon EST on 2026-12-31, as for lane 3 on
+2026-12-30, not a ruling:** `combine: false` is not refused and does not stop
 publishing, because the stream makes the `publish` call whatever `combine` says.
-An explicit `combine: true` has no effect on this store. **Proposed, as in lane
-3:** a deck that lists a restart output before a `zarr-multiscale` output is
-refused by name.
+An explicit `combine: true` has no effect on this store. **Decided on 2026-12-31
+as part of lane 3's rule, not a ruling:** a deck that lists a restart output
+before a `zarr-multiscale` output is refused by name.
 
 A reader takes `len(0/time)` as the committed step count, for the root group's
 arrays too. The root group's `time` can be longer than `0/time` while a step is
@@ -993,9 +993,11 @@ are not detected. The root hides later steps by
 shrinking `0/time` first, then `time` at the other levels and in the root
 group, then the field arrays, columns and scalars. Only then are retried
 chunks overwritten whole. A stop at any point leaves the first n steps readable
-at every level. **Proposed, as in lane 3:** every chunk is written whole, even
+at every level. **Proposed for this lane, as decided for lane 3 on
+2026-12-31:** every chunk is written whole, even
 where all values equal the fill value, so that NaN bits are kept and no hidden
-old chunk reappears when `time` grows. **Proposal, as in lane 3:** a fresh run
+old chunk reappears when `time` grows. **Proposed for this lane, as decided for
+lane 3 on 2026-12-31:** a fresh run
 renames an older store to an unused sibling name and logs that path before
 creating the new one, because deleting it in place could leave committed steps
 with missing chunks. The root removes the renamed copy only after the first
@@ -1051,7 +1053,7 @@ Test lines are pending, estimated in the same range as lane 3's.
 1. **Chunk shape:** ruled, 256×256 with one x1 level per chunk. [CANOE-115][chunk-ruling] Still open: who writes the reduced-field chunks.
 2. **Write cost:** provisional target (Cheng, 12-17), in gate 8. The final limit is set when the first numbers exist. [CANOE-109][q3] · [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 3. **Quantization ranges:** ruled, fixed per variable in the deck ([part 4, ruling 2][rulings]).
-4. **Cut-cell weighting:** ruled, area times the open fraction where the run has embedded geometry, plain area otherwise ([part 4, ruling 2][rulings]). **Proposed for cell-centred fields:** the cell's open volume fraction, with the weight stored per level as its own array (see Levels). **Still open:** the open fraction for x1 face fields, the weight of a field summed over x1, and what a cell with no open volume stores.
+4. **Cut-cell weighting:** ruled, area times the open fraction where the run has embedded geometry, plain area otherwise ([part 4, ruling 2][rulings]). **Decided for cell-centred fields (2026-12-31, not a ruling):** the cell's open volume fraction, with the weight stored per level as its own array (see Levels). **Still open:** the open fraction for x1 face fields, the weight of a field summed over x1, and what a cell with no open volume stores.
 5. **Vertical levels:** ruled, model levels (x1). Pressure-level interpolation is outside this campaign. [CANOE-111][q5]
 6. **`multiscales` v0.1 `transform.scale`:** relative to `derived_from` or to level 0. The spec text and its power-of-2 example disagree. Ruled: the store states its reading, and a test pins it ([part 4, ruling 2][rulings]). Still to choose: which reading.
 7. **Wind rotation:** ruled ([part 4, ruling 2][rulings]): the component mapping above stays a hypothesis until the solid-body gate (gate 5) passes.
